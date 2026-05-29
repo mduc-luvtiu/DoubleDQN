@@ -32,13 +32,21 @@ class DDQNAgent:
         self, 
         env: gym.Env, 
         learning_rate: float = 3e-4, 
-        epsilon: float = 0.1,
+        epsilon_start: float = 1.0,
+        epsilon_end: float = 0.01, 
+        epsilon_decay: float = 0.9999,
         gamma: float = 0.99, 
         tau: float = 0.01, # Use for Polyak Averaging
         buffer_size: int = 10000 
     ):
         self.env = env 
-        self.epsilon = epsilon 
+        
+        # Epsilon decay 
+        self.epsilon = epsilon_start
+        self.epsilon_end = epsilon_end 
+        self.epsilon_decay = epsilon_decay
+        
+         
         self.learning_rate = learning_rate 
         self.gamma = gamma 
         self.tau = tau 
@@ -47,12 +55,14 @@ class DDQNAgent:
         
         self.model = QNet(env.observation_space.shape[0], env.action_space.n).to(self.device)
         self.target_model = QNet(env.observation_space.shape[0], env.action_space.n).to(self.device) 
-        
         # Hard copy:
         for target_param, param in zip(self.target_model.parameters(), self.model.parameters()):
             target_param.data.copy_(param) 
-            
+        
         self.optimizer = torch.optim.Adam(self.model.parameters())
+        
+        self.losses = [] 
+        self.epsilons = [] 
         
     def get_action(self, state: list) -> int: # State là list có shape: (4, 1) 
         # Chuyển về tensor với shape: (4, 1)
@@ -71,11 +81,11 @@ class DDQNAgent:
         states, actions, rewards, next_states, dones = batch 
         
         # Chuyển về dạng Tensor
-        states = torch.FloatTensor(states).to(self.device)
-        actions = torch.LongTensor(actions).to(self.device)
-        rewards = torch.FloatTensor(rewards).to(self.device)
-        next_states = torch.FloatTensor(next_states).to(self.device)
-        dones = torch.FloatTensor(dones).to(self.device) 
+        states = torch.FloatTensor(np.array(states)).to(self.device)
+        actions = torch.LongTensor(np.array(actions)).to(self.device)
+        rewards = torch.FloatTensor(np.array(rewards)).to(self.device)
+        next_states = torch.FloatTensor(np.array(next_states)).to(self.device)
+        dones = torch.FloatTensor(np.array(dones)).to(self.device) 
         
         # Resize:
         actions = actions.view(actions.size(0), 1) 
@@ -102,15 +112,28 @@ class DDQNAgent:
         return loss
          
     def updates(self, batch_size):
+        if len(self.buffer) < batch_size:
+            return None  
+        
         batch = self.buffer.sample(batch_size) 
         loss = self.compute_loss(batch) 
         
         self.optimizer.zero_grad() 
         loss.backward() 
+        
+        # Tránh explore gradient
+        torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=10)
+        
         self.optimizer.step() 
+        
+        # Epsilon decay 
+        self.epsilon = max(self.epsilon_end, self.epsilon * self.epsilon_decay)
         
         # Target net update: 
         for target_param, param in zip(self.target_model.parameters(), self.model.parameters()): 
             # Polyak Averagin: variance-reduction technique: soft update, thay vì qua T step update đột ngột, thì sẽ update từ từ từng step 
-            target_param.data.copy_(self.tau * target_param + (1 - self.tau) * param)
+            target_param.data.copy_(self.tau * param + (1 - self.tau) * target_param)
 
+        loss_val = loss.item() 
+        self.losses.append(loss_val)
+        self.epsilons.append(self.epsilon)

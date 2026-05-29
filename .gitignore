@@ -1,0 +1,27 @@
+```gitignore
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# VSCode settings
+.vscode/
+
+# Environment file
+env.py
+
+# (khuyên dùng thêm)
+.env
+venv/
+.venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Model checkpoints / RL outputs (optional)
+*.pth
+*.pt
+checkpoints/
+runs/
+logs/
+```
